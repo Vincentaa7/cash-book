@@ -1,8 +1,7 @@
 'use client'
 // app/login/page.jsx - Multi-Family Cash Book Login (21st.dev Fintech Glass Aesthetic)
 
-import React, { useState, useEffect } from 'react'
-import { useRouter } from 'next/navigation'
+import React, { useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import {
   Eye,
@@ -21,18 +20,34 @@ import {
   Wallet,
 } from 'lucide-react'
 import { useLanguage } from '@/components/LanguageContext'
-import { useUser } from '@/components/UserContext'
+import { useUser, saveAuthBootstrap } from '@/components/UserContext'
+import { invalidateCache } from '@/lib/clientCache'
 import SpaceLogin, { GlassInput } from '@/components/ui/space-login'
 
+const AUTH_REQUEST_TIMEOUT_MS = 20000
+
+async function postAuthJson(url, payload) {
+  const controller = new AbortController()
+  const timeoutId = setTimeout(() => controller.abort(), AUTH_REQUEST_TIMEOUT_MS)
+  try {
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
+      cache: 'no-store',
+      body: JSON.stringify(payload),
+      signal: controller.signal,
+    })
+    const data = await res.json().catch(() => ({}))
+    return { res, data }
+  } finally {
+    clearTimeout(timeoutId)
+  }
+}
+
 export default function LoginPage() {
-  const router = useRouter()
   const { t, language, changeLanguage } = useLanguage()
   const userCtx = useUser()
-
-  // Prefetch halaman dashboard agar transisi setelah login instan tanpa jeda
-  useEffect(() => {
-    router.prefetch('/dashboard')
-  }, [router])
 
   // Active mode: 'login' | 'join' | 'register'
   const [activeTab, setActiveTab] = useState('login')
@@ -81,15 +96,22 @@ export default function LoginPage() {
   }
 
   function completeLoginRedirect(data) {
-    if (userCtx?.loginSuccess && data?.user) {
-      userCtx.loginSuccess(data.user, data.familyName)
+    invalidateCache()
+    if (data?.user) {
+      saveAuthBootstrap(data.user, data.familyName)
+      if (userCtx?.loginSuccess) {
+        userCtx.loginSuccess(data.user, data.familyName)
+      }
     }
-    router.replace('/dashboard')
+    // Gunakan hard replace agar selalu mengirim cookie sesi terbaru
+    // dan kebal terhadap Next.js 14 Client Router Cache yang basi
+    window.location.replace('/dashboard')
   }
 
   // --- Handler Tab 1: Login ---
   async function handleLoginSubmit(e) {
     e.preventDefault()
+    if (loading) return
     setError('')
     setSuggestions([])
 
@@ -100,12 +122,10 @@ export default function LoginPage() {
 
     setLoading(true)
     try {
-      const res = await fetch('/api/auth/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: loginName.trim(), pin: loginPin }),
+      const { res, data } = await postAuthJson('/api/auth/login', {
+        name: loginName.trim(),
+        pin: loginPin,
       })
-      const data = await res.json()
 
       if (res.ok) {
         completeLoginRedirect(data)
@@ -122,6 +142,7 @@ export default function LoginPage() {
   // --- Handler Tab 2: Join / Login with Family Invite Code + Username + Password/PIN ---
   async function handleJoinSubmit(e) {
     e.preventDefault()
+    if (loading) return
     setError('')
     setSuggestions([])
 
@@ -132,16 +153,11 @@ export default function LoginPage() {
 
     setLoading(true)
     try {
-      const res = await fetch('/api/auth/join-code', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          inviteCode: inviteCode.trim().toUpperCase(),
-          memberName: joinNickname.trim(),
-          pin: joinPin,
-        }),
+      const { res, data } = await postAuthJson('/api/auth/join-code', {
+        inviteCode: inviteCode.trim().toUpperCase(),
+        memberName: joinNickname.trim(),
+        pin: joinPin,
       })
-      const data = await res.json()
 
       if (res.ok) {
         completeLoginRedirect(data)
@@ -161,6 +177,7 @@ export default function LoginPage() {
   // --- Handler Tab 3 (Step 1): Request Email OTP ---
   async function handleRequestOtp(e) {
     if (e) e.preventDefault()
+    if (loading) return
     setError('')
     setSuccessMsg('')
     setSuggestions([])
@@ -172,17 +189,12 @@ export default function LoginPage() {
 
     setLoading(true)
     try {
-      const res = await fetch('/api/auth/register-family', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          action: 'request_otp',
-          familyName: familyName.trim(),
-          email: regEmail.trim(),
-          pin: regPassword,
-        }),
+      const { res, data } = await postAuthJson('/api/auth/register-family', {
+        action: 'request_otp',
+        familyName: familyName.trim(),
+        email: regEmail.trim(),
+        pin: regPassword,
       })
-      const data = await res.json()
 
       if (res.ok) {
         setRegStep('otp')
@@ -208,6 +220,7 @@ export default function LoginPage() {
   // --- Handler Tab 3 (Step 2): Verify OTP & Create Family ---
   async function handleVerifyOtp(e) {
     e.preventDefault()
+    if (loading) return
     setError('')
     setSuccessMsg('')
 
@@ -218,16 +231,11 @@ export default function LoginPage() {
 
     setLoading(true)
     try {
-      const res = await fetch('/api/auth/register-family', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          action: 'verify_otp',
-          email: regEmail.trim(),
-          otp: otpCode.trim(),
-        }),
+      const { res, data } = await postAuthJson('/api/auth/register-family', {
+        action: 'verify_otp',
+        email: regEmail.trim(),
+        otp: otpCode.trim(),
       })
-      const data = await res.json()
 
       if (res.ok) {
         completeLoginRedirect(data)

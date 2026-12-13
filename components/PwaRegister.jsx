@@ -10,24 +10,24 @@ export default function PwaRegister() {
   const [isStandalone, setIsStandalone] = useState(false)
 
   useEffect(() => {
-    // 1. Cek mode standalone (sudah terinstal)
+    // 1. Selalu daftarkan / perbarui Service Worker (termasuk pada PWA standalone yang sudah terinstal)
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('/sw.js', { scope: '/' })
+        .then((reg) => {
+          reg.update().catch(() => {})
+        })
+        .catch((err) => {
+          console.error('PWA SW registration failed:', err)
+        })
+    }
+
+    // 2. Cek mode standalone (sudah terinstal) — lewati banner instalasi
     if (
       window.matchMedia('(display-mode: standalone)').matches ||
       window.navigator.standalone === true
     ) {
       setIsStandalone(true)
       return
-    }
-
-    // 2. Daftarkan Service Worker
-    if ('serviceWorker' in navigator) {
-      navigator.serviceWorker.register('/sw.js', { scope: '/' })
-        .then((reg) => {
-          // SW registered successfully
-        })
-        .catch((err) => {
-          console.error('PWA SW registration failed:', err)
-        })
     }
 
     // 3. Tangkap event beforeinstallprompt untuk Android Chrome & desktop

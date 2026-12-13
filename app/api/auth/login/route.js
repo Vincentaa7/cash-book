@@ -44,7 +44,7 @@ export async function POST(request) {
 
     const trimmedName = name.trim()
 
-    // Cari kandidat member berdasarkan username atau email
+    // Cari kandidat member berdasarkan username atau email (hanya kolom yang diperlukan)
     const candidates = await prisma.member.findMany({
       where: {
         OR: [
@@ -53,35 +53,61 @@ export async function POST(request) {
         ],
         isActive: true,
       },
+      select: {
+        id: true,
+        familyId: true,
+        name: true,
+        role: true,
+        avatarColor: true,
+        pin: true,
+      },
     })
 
     if (candidates.length === 0) {
       return NextResponse.json(
         { error: 'Akun tidak ditemukan atau tidak aktif. Pastikan username sudah terdaftar.' },
-        { status: 401 }
+        { status: 401, headers: { 'Cache-Control': 'no-store' } }
       )
     }
 
-    // Verifikasi PIN / Password terhadap kandidat yang cocok
+    // Verifikasi PIN / Password; jika hanya 1 kandidat (kasus umum), paralelkan query appSettings dengan bcrypt
     let matchedMember = null
-    for (const candidate of candidates) {
-      const isPinValid = await bcrypt.compare(String(pin), candidate.pin)
+    let prefetchedSettings = undefined
+
+    if (candidates.length === 1) {
+      const candidate = candidates[0]
+      const candidateFamilyId = candidate.familyId || '1'
+      const [isPinValid, settingsResult] = await Promise.all([
+        bcrypt.compare(String(pin), candidate.pin),
+        prisma.appSettings.findUnique({
+          where: { id: candidateFamilyId },
+          select: { familyName: true },
+        }),
+      ])
       if (isPinValid) {
         matchedMember = candidate
-        break
+        prefetchedSettings = settingsResult
+      }
+    } else {
+      for (const candidate of candidates) {
+        const isPinValid = await bcrypt.compare(String(pin), candidate.pin)
+        if (isPinValid) {
+          matchedMember = candidate
+          break
+        }
       }
     }
 
     if (!matchedMember) {
       return NextResponse.json(
         { error: 'Password salah' },
-        { status: 401 }
+        { status: 401, headers: { 'Cache-Control': 'no-store' } }
       )
     }
 
     const familyId = matchedMember.familyId || '1'
 
-    // Generate JWT token & ambil nama keluarga secara paralel
+    // Generate JWT token & ambil nama keluarga (pakai hasil prefetch jika sudah tersedia)
     const [token, settings] = await Promise.all([
       signToken({
         id: matchedMember.id,
@@ -90,25 +116,30 @@ export async function POST(request) {
         avatarColor: matchedMember.avatarColor,
         familyId,
       }),
-      prisma.appSettings.findUnique({
-        where: { id: familyId },
-        select: { familyName: true },
-      }),
+      prefetchedSettings !== undefined
+        ? Promise.resolve(prefetchedSettings)
+        : prisma.appSettings.findUnique({
+            where: { id: familyId },
+            select: { familyName: true },
+          }),
     ])
 
     // Set cookie
     const cookieOptions = createSessionCookie(token)
-    const response = NextResponse.json({
-      success: true,
-      familyName: settings?.familyName || 'Cash Book',
-      user: {
-        id: matchedMember.id,
-        name: matchedMember.name,
-        role: matchedMember.role,
-        avatarColor: matchedMember.avatarColor,
-        familyId,
+    const response = NextResponse.json(
+      {
+        success: true,
+        familyName: settings?.familyName || 'Cash Book',
+        user: {
+          id: matchedMember.id,
+          name: matchedMember.name,
+          role: matchedMember.role,
+          avatarColor: matchedMember.avatarColor,
+          familyId,
+        },
       },
-    })
+      { headers: { 'Cache-Control': 'no-store' } }
+    )
 
     response.cookies.set(cookieOptions)
     return response

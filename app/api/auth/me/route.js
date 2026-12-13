@@ -6,9 +6,10 @@ import prisma from '@/lib/db'
 
 export async function GET() {
   try {
+    const noStore = { 'Cache-Control': 'no-store' }
     const session = await getSession()
     if (!session) {
-      return NextResponse.json({ error: 'Tidak terautentikasi' }, { status: 401 })
+      return NextResponse.json({ error: 'Tidak terautentikasi' }, { status: 401, headers: noStore })
     }
 
     const familyId = session.familyId || '1'
@@ -26,20 +27,26 @@ export async function GET() {
 
     if (!member || !member.isActive) {
       const cookieOptions = clearSessionCookie()
-      const response = NextResponse.json({ error: 'Sesi tidak valid' }, { status: 401 })
+      const response = NextResponse.json({ error: 'Sesi tidak valid' }, { status: 401, headers: noStore })
       response.cookies.set(cookieOptions)
       return response
     }
 
-    return NextResponse.json({
-      user: {
-        ...member,
-        familyId: member.familyId || '1',
+    return NextResponse.json(
+      {
+        user: {
+          ...member,
+          familyId: member.familyId || '1',
+        },
+        familyName: settings?.familyName || 'Cash Book',
       },
-      familyName: settings?.familyName || 'Cash Book',
-    })
+      { headers: noStore }
+    )
   } catch (error) {
     console.error('Get me error:', error)
-    return NextResponse.json({ error: 'Terjadi kesalahan server' }, { status: 500 })
+    return NextResponse.json(
+      { error: 'Terjadi kesalahan server' },
+      { status: 500, headers: { 'Cache-Control': 'no-store' } }
+    )
   }
 }

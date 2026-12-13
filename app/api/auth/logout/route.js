@@ -5,7 +5,7 @@ import { clearSessionCookie } from '@/lib/auth'
 
 export async function POST() {
   const cookieOptions = clearSessionCookie()
-  const response = NextResponse.json({ success: true })
+  const response = NextResponse.json({ success: true }, { headers: { 'Cache-Control': 'no-store' } })
   response.cookies.set(cookieOptions)
   return response
 }

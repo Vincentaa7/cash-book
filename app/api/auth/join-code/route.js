@@ -195,7 +195,7 @@ export async function POST(request) {
           familyId: family.id,
         },
       },
-      { status: isNewMember ? 201 : 200 }
+      { status: isNewMember ? 201 : 200, headers: { 'Cache-Control': 'no-store' } }
     )
 
     response.cookies.set(cookieOptions)

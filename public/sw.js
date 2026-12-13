@@ -1,8 +1,8 @@
 // public/sw.js — Service Worker for Cash Book Daily Reminder
 // Handles scheduling of daily push notifications via the browser's Notification API
 
-const SW_VERSION = 'cashbook-sw-v2'
-const CACHE_NAME = 'cashbook-static-v2'
+const SW_VERSION = 'cashbook-sw-v3'
+const CACHE_NAME = 'cashbook-static-v3'
 
 self.addEventListener('install', (event) => {
   self.skipWaiting()
@@ -20,24 +20,37 @@ self.addEventListener('activate', (event) => {
 
 // Fetch event handler required for PWA installability in Chromium browsers
 self.addEventListener('fetch', (event) => {
-  // Hanya tangani GET requests
+  // Hanya tangani GET requests same-origin untuk aset statis
   if (event.request.method !== 'GET') return
 
-  // Lewati API routes agar selalu fresh data
-  if (event.request.url.includes('/api/')) {
+  const url = new URL(event.request.url)
+  if (url.origin !== self.location.origin) return
+
+  // Jangan intercept API, navigasi halaman (auth redirect), request RSC/prefetch Next.js, atau sw.js sendiri
+  if (
+    event.request.mode === 'navigate' ||
+    url.pathname.startsWith('/api/') ||
+    url.pathname === '/sw.js' ||
+    url.searchParams.has('_rsc') ||
+    event.request.headers.get('RSC') === '1' ||
+    event.request.headers.get('Next-Router-Prefetch') === '1'
+  ) {
+    return
+  }
+
+  const isStaticAsset =
+    url.pathname.startsWith('/_next/static/') ||
+    url.pathname === '/manifest.json' ||
+    /\.(png|jpg|jpeg|svg|ico|woff2?|css|js)$/.test(url.pathname)
+
+  if (!isStaticAsset) {
     return
   }
 
   event.respondWith(
     fetch(event.request)
       .then((networkResponse) => {
-        // Cache static files (images, icons, fonts)
-        if (
-          networkResponse &&
-          networkResponse.status === 200 &&
-          (event.request.url.match(/\.(png|jpg|jpeg|svg|ico|woff2?|css|js)$/) ||
-           event.request.url.includes('/manifest.json'))
-        ) {
+        if (networkResponse && networkResponse.status === 200) {
           const responseClone = networkResponse.clone()
           caches.open(CACHE_NAME).then((cache) => {
             cache.put(event.request, responseClone)

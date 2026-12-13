@@ -11,7 +11,7 @@ import {
 import { getInitials } from '@/lib/constants'
 import { formatMemberName } from '@/lib/format'
 import { useLanguage } from '@/components/LanguageContext'
-import { useUser } from '@/components/UserContext'
+import { useUser, clearAuthBootstrap } from '@/components/UserContext'
 import CarryOverModal from '@/components/CarryOverModal'
 import AiChatWidget from '@/components/AiChatWidget'
 import { AppShellSkeleton } from '@/components/Skeleton'
@@ -118,8 +118,15 @@ export default function AppShell({ children }) {
     lastCarryOverCheckKey = null
     cachedCarryOverResult = null
     invalidateCache()
-    await fetch('/api/auth/logout', { method: 'POST' })
-    window.location.href = '/login'
+    clearAuthBootstrap()
+    try {
+      await fetch('/api/auth/logout', {
+        method: 'POST',
+        credentials: 'same-origin',
+        cache: 'no-store',
+      })
+    } catch {}
+    window.location.replace('/login')
   }
 
   if (loading || !user) {
